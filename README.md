@@ -1,53 +1,43 @@
-# Vision-Guided Robotic Kitting Cell
+# Vision-guided kitting cell
 
-**A simulated robotic cell that finds parts with a camera and autonomously moves to them — built with ROS 2, Gazebo and MoveIt 2.**
+A simulated robot arm that finds parts with a camera and moves to the one you ask for. Built with ROS 2, Gazebo and MoveIt 2.
 
-*Kitting* is the task of gathering the specific set of parts a downstream assembly station needs. This project implements a small kitting cell in simulation: an overhead RGB-D camera looks into the workspace, a perception pipeline detects each part and computes its position in the robot's coordinate frame, and a UR5e arm is commanded to move to it — closing the full loop from **perception to motion**.
+I built this to get hands-on with the whole robotics stack at once: perception, coordinate frames, motion planning, and tying it together in ROS 2. It runs entirely in simulation. The idea is a small kitting cell, the kind of station that gathers the parts a later assembly step needs.
 
-Built as a personal project to develop an end-to-end robotics skill set: perception, coordinate transforms, motion planning and ROS 2 system integration.
-
-## Demo
-
-*(video coming soon)*
+The arm doesn't grip anything yet. It locates a part with the overhead camera, works out where that part is in its own coordinate frame, and moves the tool above it. You can send it to one part by colour, or have it visit all three in sequence.
 
 ## How it works
 
-The system is a set of ROS 2 nodes communicating over topics. A camera image becomes a robot movement in four stages:
+A camera frame turns into an arm movement in four steps:
 
-1. **Simulation (Gazebo Harmonic)** — the UR5e, an overhead RGB-D camera and the parts live in a physics world. The camera publishes colour and depth images on Gazebo's internal transport.
-2. **Gazebo → ROS 2 bridge** — re-publishes those images as ROS 2 topics (`/camara/image`, `/camara/depth_image`) so the nodes can read them.
-3. **Perception node** — detects each part by colour, reads the depth at that pixel to get a 3D point in the camera frame, and uses **TF2** to transform it into the robot's base frame. It publishes the target part's pose on `/objetivo`.
-4. **Pick node** — subscribes to `/objetivo` and commands **MoveIt 2** (via pymoveit2) to plan a collision-free trajectory and move the arm to the detected part.
+1. Gazebo simulates the arm, an overhead RGB-D camera and the parts. The camera publishes colour and depth images on Gazebo's own transport.
+2. A bridge re-publishes those images as ROS 2 topics so the nodes can read them.
+3. The perception node finds each part by colour, reads the depth at that pixel to get a 3D point, and uses TF2 to convert it from the camera's frame into the robot's base frame. It publishes each part's position on its own topic.
+4. The pick node takes the position of the part you asked for and tells MoveIt 2 to plan a path and move the arm there.
 
 ```mermaid
 flowchart LR
-    G[Gazebo: UR5e, RGB-D camera, parts]
-    BR[ros_gz bridge]
-    DET[Perception node]
-    PICK[Pick node]
-    MI[MoveIt 2]
-    G -->|colour + depth images| BR
-    BR -->|image topics| DET
-    DET -->|part pose in robot frame| PICK
-    PICK -->|pose goal| MI
-    MI -->|joint trajectory| G
+    G[Gazebo: arm, camera, parts] -->|color + depth| B[ros_gz bridge]
+    B -->|image topics| D[perception node]
+    D -->|part position| P[pick node]
+    P -->|pose goal| M[MoveIt 2]
+    M -->|trajectory| G
 ```
 
-Detection currently uses colour segmentation as a first, working detector. It is designed to be replaced by a model trained on synthetic data generated from the simulator itself (see Roadmap), since an off-the-shelf detector does not recognise these custom parts.
+One caveat on the perception: detecting parts by colour is simple and works here, but it wouldn't survive swapping the parts for real ones. It's a stand-in. The plan is to replace it with a model trained on images generated from the simulator itself, which is where the more interesting machine-learning work would be. That part isn't done yet.
 
-## Tech stack
+## Built with
 
-- **ROS 2 Jazzy** (Ubuntu 24.04)
-- **Gazebo Harmonic** — physics and sensor simulation
-- **MoveIt 2** + **pymoveit2** — motion planning and Python control
-- **Universal Robots UR5e** — simulated arm
-- **OpenCV** + **cv_bridge** — image processing
-- **TF2** — coordinate-frame transforms
-- **Python (rclpy)** — nodes
+- ROS 2 Jazzy on Ubuntu 24.04
+- Gazebo Harmonic for the physics and camera simulation
+- MoveIt 2 for motion planning, driven from Python with pymoveit2
+- A Universal Robots UR5e (simulated)
+- OpenCV and cv_bridge for the image processing
+- TF2 for the coordinate transforms
 
 ## Running it
 
-**Prerequisites** — ROS 2 Jazzy plus:
+You need ROS 2 Jazzy and a few packages:
 
 ```bash
 sudo apt install ros-jazzy-desktop ros-jazzy-ros-gz ros-jazzy-cv-bridge \
@@ -55,14 +45,14 @@ sudo apt install ros-jazzy-desktop ros-jazzy-ros-gz ros-jazzy-cv-bridge \
                  ros-jazzy-tf2-ros ros-jazzy-tf2-geometry-msgs python3-opencv
 ```
 
-This project uses [pymoveit2](https://github.com/AndrejOrsula/pymoveit2), cloned into the workspace:
+pymoveit2 isn't packaged, so clone it into the workspace next to this one:
 
 ```bash
 cd ~/ros2_ws/src
 git clone https://github.com/AndrejOrsula/pymoveit2.git
 ```
 
-**Build:**
+Build and source:
 
 ```bash
 cd ~/ros2_ws
@@ -70,30 +60,34 @@ colcon build
 source install/setup.bash
 ```
 
-**Launch the cell** (one command — starts the simulation, the bridge and the perception node). Press **Play** in the Gazebo window:
+Start the cell. This brings up Gazebo, the bridge and the perception node. Press Play in the Gazebo window once it opens:
 
 ```bash
 ros2 launch celda_kitting celda.launch.py
 ```
 
-**Trigger a pick** in a second terminal — the arm moves to the part the camera detected:
+In a second terminal, send the arm to a part:
 
 ```bash
-ros2 run celda_kitting pick
+ros2 run celda_kitting pick verde     # one part, by colour: roja / verde / azul
+ros2 run celda_kitting pick todas     # all three, one after another
 ```
 
-## Roadmap
+## What works and what doesn't
 
-- [x] UR5e motion planning with MoveIt 2
-- [x] Custom Gazebo world with an overhead RGB-D camera
-- [x] Perception: part detection + 3D pose from colour and depth
-- [x] Coordinate transform (camera frame → robot base frame) with TF2
-- [x] Closed loop: the arm moves to the part detected by the camera
-- [x] Single-command launch
-- [ ] Full pick-and-place: grasp, lift and place in a tray (gripper + dynamic parts)
-- [ ] Process all parts in sequence
-- [ ] Replace colour detection with a model trained on synthetic data (domain randomisation)
+Working:
+- UR5e planning and moving with MoveIt 2
+- Overhead RGB-D camera in a custom Gazebo world
+- Colour detection plus depth, giving each part's 3D position
+- Camera-to-robot frame transform with TF2
+- The arm moving to the detected part, by colour or in sequence
+- One command to launch everything
+
+Not yet:
+- Actually grasping and placing the parts. This needs a gripper and dynamic objects, and grasp physics in Gazebo is finicky, so it's on hold.
+- Replacing colour detection with a model trained on synthetic data.
+- Randomising the part positions instead of fixing them.
 
 ## Author
 
-**Santiago** — [github.com/Santiago-73](https://github.com/Santiago-73)
+Santiago — https://github.com/Santiago-73
