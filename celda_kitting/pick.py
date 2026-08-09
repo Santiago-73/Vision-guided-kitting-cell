@@ -16,34 +16,29 @@ def main():
     rclpy.init()
     node = Node('pick')
 
-    arg = sys.argv[1] if len(sys.argv) > 1 else 'todas'
-    if arg == 'todas':
-        secuencia = COLORES
-    elif arg in COLORES:
-        secuencia = [arg]
-    else:
-        node.get_logger().error(f"No conozco '{arg}'. Usa: roja, verde, azul o todas.")
+    color = sys.argv[1] if len(sys.argv) > 1 else None
+    if color not in COLORES:
+        node.get_logger().error("Dime que pieza: roja, verde o azul.")
         rclpy.shutdown()
         return
 
-    # las piezas no se mueven: leo su posicion una vez y cierro las suscripciones
-    # antes de dejar trabajar a MoveIt
-    poses = {}
+    pose = {}
 
-    def hacer_cb(c):
-        def cb(msg):
-            poses[c] = msg.pose.position
-        return cb
+    def cb(msg):
+        pose['p'] = msg.pose.position
 
-    subs = [node.create_subscription(PoseStamped, f'/objetivo_{c}', hacer_cb(c), 10)
-            for c in secuencia]
+    sub = node.create_subscription(PoseStamped, f'/objetivo_{color}', cb, 10)
 
-    node.get_logger().info('Leyendo posiciones de las piezas...')
+    node.get_logger().info(f'Buscando la pieza {color}...')
     t0 = time.time()
-    while not all(c in poses for c in secuencia) and time.time() - t0 < 10.0:
+    while 'p' not in pose and time.time() - t0 < 10.0:
         rclpy.spin_once(node, timeout_sec=0.2)
-    for s in subs:
-        node.destroy_subscription(s)
+    node.destroy_subscription(sub)
+
+    if 'p' not in pose:
+        node.get_logger().warn(f'No se detecto la {color}. Relanza la simulacion y prueba otra vez.')
+        rclpy.shutdown()
+        return
 
     moveit2 = MoveIt2(
         node=node,
@@ -53,12 +48,13 @@ def main():
         group_name=ur.MOVE_GROUP_ARM,
         callback_group=ReentrantCallbackGroup(),
     )
+    moveit2.planning_time = 5.0
+    moveit2.num_planning_attempts = 15
+
     executor = MultiThreadedExecutor(2)
     executor.add_node(node)
 
     def girar():
-        # rclpy suelta un fallo puntual en el wait set de vez en cuando;
-        # lo ignoro para que el hilo no se muera a mitad de secuencia
         while rclpy.ok():
             try:
                 executor.spin_once(timeout_sec=0.1)
@@ -68,19 +64,27 @@ def main():
     threading.Thread(target=girar, daemon=True).start()
     time.sleep(1.0)
 
-    for color in secuencia:
-        if color not in poses:
-            node.get_logger().warn(f'No se detecto la pieza {color}, la salto.')
-            continue
-        p = poses[color]
-        node.get_logger().info(f'Voy a por la {color} en ({p.x:.2f}, {p.y:.2f}, {p.z:.2f})...')
-        moveit2.move_to_pose(
-            position=[p.x, p.y, p.z + 0.25],
-            quat_xyzw=[1.0, 0.0, 0.0, 0.0])
-        moveit2.wait_until_executed()
-        time.sleep(1.0)
+    p = pose['p']
+    node.get_logger().info(f'Voy a por la {color} en ({p.x:.2f}, {p.y:.2f}, {p.z:.2f})...')
 
-    node.get_logger().info('Secuencia terminada.')
+    # el planificador es aleatorio: reintento hasta que salga un plan bueno
+    for intento in range(6):
+        traj = moveit2.plan(
+            position=[p.x, p.y, p.z + 0.25],
+            quat_xyzw=[1.0, 0.0, 0.0, 0.0],
+            tolerance_position=0.02,
+            tolerance_orientation=0.4,
+        )
+        if traj is not None:
+            moveit2.execute(traj)
+            moveit2.wait_until_executed()
+            node.get_logger().info('Hecho.')
+            break
+        node.get_logger().warn(f'Reintento {intento + 1}/6...')
+        time.sleep(0.3)
+    else:
+        node.get_logger().error('No encontro plan. Prueba otra vez.')
+
     rclpy.shutdown()
 
 
