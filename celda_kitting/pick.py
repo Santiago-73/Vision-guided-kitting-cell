@@ -26,7 +26,8 @@ def main():
         rclpy.shutdown()
         return
 
-    # 1) leer UNA vez la posicion de cada pieza (son estaticas)
+    # las piezas no se mueven: leo su posicion una vez y cierro las suscripciones
+    # antes de dejar trabajar a MoveIt
     poses = {}
 
     def hacer_cb(c):
@@ -44,7 +45,6 @@ def main():
     for s in subs:
         node.destroy_subscription(s)
 
-    # 2) MoveIt con un hilo de fondo RESISTENTE a fallos transitorios
     moveit2 = MoveIt2(
         node=node,
         joint_names=ur.joint_names(),
@@ -56,17 +56,18 @@ def main():
     executor = MultiThreadedExecutor(2)
     executor.add_node(node)
 
-    def spin_resistente():
+    def girar():
+        # rclpy suelta un fallo puntual en el wait set de vez en cuando;
+        # lo ignoro para que el hilo no se muera a mitad de secuencia
         while rclpy.ok():
             try:
                 executor.spin_once(timeout_sec=0.1)
             except Exception:
-                pass  # ignora el hipo del wait set y sigue girando
+                pass
 
-    threading.Thread(target=spin_resistente, daemon=True).start()
+    threading.Thread(target=girar, daemon=True).start()
     time.sleep(1.0)
 
-    # 3) mover a cada pieza
     for color in secuencia:
         if color not in poses:
             node.get_logger().warn(f'No se detecto la pieza {color}, la salto.')

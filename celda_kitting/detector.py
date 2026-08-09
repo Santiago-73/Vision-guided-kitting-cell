@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 import math
 
+# intrinsecos de la camara (fov 1.2, imagen 640x480)
 FX = 467.8
 FY = 467.8
 CX = 320.0
@@ -50,6 +51,8 @@ class DetectorPiezas(Node):
         self.get_logger().info('Detector arrancado, esperando imagenes...')
 
     def publicar_tf_camara(self):
+        # pose de la camara del SDF + la rotacion optica, para que tf2 devuelva
+        # los puntos ya en el frame del robot
         t1 = TransformStamped()
         t1.header.frame_id = 'base_link'
         t1.child_frame_id = 'camera_link'
@@ -78,7 +81,7 @@ class DetectorPiezas(Node):
 
     def cb_color(self, msg):
         self.contador += 1
-        if self.contador % 15 != 0:   # throttle: procesar/publicar 1 de cada 15 frames
+        if self.contador % 15 != 0:   # 1 de cada 15 frames, para no saturar el pick
             return
 
         img = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
@@ -111,6 +114,7 @@ class DetectorPiezas(Node):
             if not np.isfinite(z) or z <= 0.0:
                 continue
 
+            # pixel + profundidad -> punto 3D (pinhole), en el frame de la camara
             p = PointStamped()
             p.header.frame_id = 'camera_optical'
             p.point.x = (u - CX) * z / FX
