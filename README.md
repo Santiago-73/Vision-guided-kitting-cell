@@ -6,6 +6,12 @@ I made this to learn how the whole thing fits together: a camera, some perceptio
 
 For now it doesn't grab anything, it just moves the arm over the part you pick. You can send it to one part by colour, or tell it to do all three in a row.
 
+## Demo
+
+![demo](docs/demo.gif)
+
+*The GIF plays at 3x speed. [Full video](docs/demo.mp4).*
+
 ## How it works
 
 1. Gazebo runs the arm, an overhead depth camera and the parts.
