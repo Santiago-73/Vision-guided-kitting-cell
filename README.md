@@ -4,7 +4,7 @@ A robot arm in simulation that spots parts with a camera and moves to whichever 
 
 I made this to learn how the whole thing fits together: a camera, some perception, and a robot that actually does something with what it sees. It all runs in simulation. The setup is a little "kitting" station, basically a robot that grabs the parts a next step would need.
 
-For now it doesn't grab anything, it just moves the arm over the part you pick. You can send it to one part by colour, or tell it to do all three in a row.
+For now it doesn't grab anything, it just moves the arm over the part you pick. You send it to one part at a time, by colour.
 
 ## Demo
 
@@ -61,7 +61,6 @@ And in another terminal, move the arm:
 
 ```bash
 ros2 run celda_kitting pick verde     # one part: roja / verde / azul
-ros2 run celda_kitting pick todas     # all three
 ```
 
 ## Still to do
